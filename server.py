@@ -812,13 +812,17 @@ def licenses_upgrade(lid):
     if not row:
         return err(404, "not_found", "Unknown license.")
     ver = str(body().get("version", "")).strip()
+    linked = db().execute("SELECT id FROM apps WHERE id=?", (row["app_id"],)).fetchone()
+    a = linked or db().execute("SELECT id FROM apps WHERE name=?", (row["app_name"],)).fetchone()
+    if not a:
+        return err(400, "bad_request", "This key's app no longer exists.")
     order = [r["version"] for r in db().execute(
-        "SELECT version FROM app_versions WHERE app_id=? ORDER BY id", (row["app_id"],))]
+        "SELECT version FROM app_versions WHERE app_id=? ORDER BY id", (a["id"],))]
     if ver not in order:
         return err(400, "bad_request", "That version does not exist for this key's app.")
-    if row["version"] in order and order.index(ver) <= order.index(row["version"]):
+    if linked and row["version"] in order and order.index(ver) <= order.index(row["version"]):
         return err(400, "bad_request", "Pick a version newer than the key's current one.")
-    return _license_action(lid, "UPDATE licenses SET version=? WHERE id=?", (ver,))
+    return _license_action(lid, "UPDATE licenses SET version=?, app_id=? WHERE id=?", (ver, a["id"]))
 
 
 # ---- Discord: many channels (one webhook each, stored here and never sent to browsers)
