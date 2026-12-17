@@ -794,6 +794,33 @@ def licenses_delete(lid):
     return _license_action(lid, "DELETE FROM licenses WHERE id=?")
 
 
+@app.delete("/api/v1/admin/licenses/expired")
+@admin_only
+def licenses_delete_expired():
+    # same rule as license_state(): revoked keys are not counted as expired
+    cur = db().execute(
+        "DELETE FROM licenses WHERE status='ok' AND activated_at>0 AND expires_at>0 AND expires_at<?", (now(),))
+    db().commit()
+    return jsonify({"ok": True, "deleted": cur.rowcount})
+
+
+@app.post("/api/v1/admin/licenses/<int:lid>/upgrade")
+@admin_only
+def licenses_upgrade(lid):
+    """Move a key to a newer release of its app. Body: {"version": "1.1.0"}"""
+    row = db().execute("SELECT * FROM licenses WHERE id=?", (lid,)).fetchone()
+    if not row:
+        return err(404, "not_found", "Unknown license.")
+    ver = str(body().get("version", "")).strip()
+    order = [r["version"] for r in db().execute(
+        "SELECT version FROM app_versions WHERE app_id=? ORDER BY id", (row["app_id"],))]
+    if ver not in order:
+        return err(400, "bad_request", "That version does not exist for this key's app.")
+    if row["version"] in order and order.index(ver) <= order.index(row["version"]):
+        return err(400, "bad_request", "Pick a version newer than the key's current one.")
+    return _license_action(lid, "UPDATE licenses SET version=? WHERE id=?", (ver,))
+
+
 # ---- Discord: many channels (one webhook each, stored here and never sent to browsers)
 WEBHOOK_RE = re.compile(r"^https://(?:(?:ptb|canary)\.)?(?:discord|discordapp)\.com/api(?:/v\d+)?/webhooks/(\d{5,25})/([A-Za-z0-9_-]{20,120})$")
 
